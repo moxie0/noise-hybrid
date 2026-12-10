@@ -11,9 +11,9 @@ const LEADING_BYTE_MASK: u8 = 0x01;
 
 /// NIST P-521, as "P521" in a Noise protocol name.
 ///
-/// A private key is a scalar of 66 bytes, big-endian. A public key is an
-/// uncompressed point: the byte 0x04, then the x and y coordinates at 66
-/// bytes each. A shared secret is the x-coordinate of the agreed point.
+/// A private key is a scalar of 66 bytes, big-endian. A public key is the
+/// x-coordinate of a point, big-endian at 66 bytes. A shared secret is the
+/// x-coordinate of the agreed point, in the same form.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct P521DiffieHellman;
 

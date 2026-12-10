@@ -11,14 +11,16 @@ use zeroize::Zeroizing;
 use super::{RandomSource, RawKeyPair};
 use crate::Error;
 
-const UNCOMPRESSED: u8 = 0x04;
+/// The first byte of a compressed point whose y-coordinate is even.
+const EVEN_Y: u8 = 0x02;
 
 /// Diffie-Hellman on a NIST prime curve, shared by the functions that name
 /// one.
 ///
 /// A private key is a scalar the length of a field element, big-endian. A
-/// public key is an uncompressed point: the byte 0x04, then the x and y
-/// coordinates. A shared secret is the x-coordinate of the agreed point.
+/// public key is the x-coordinate of a point at the same length, the
+/// compact representation of RFC 6090. A shared secret is the x-coordinate
+/// of the agreed point.
 pub(super) struct NistCurve<C> {
     curve: PhantomData<C>,
 }
@@ -30,7 +32,7 @@ where
     FieldBytesSize<C>: ModulusSize,
 {
     pub(super) const PRIVATE_KEY_LENGTH: usize = FieldBytesSize::<C>::USIZE;
-    pub(super) const PUBLIC_KEY_LENGTH: usize = 1 + 2 * FieldBytesSize::<C>::USIZE;
+    pub(super) const PUBLIC_KEY_LENGTH: usize = FieldBytesSize::<C>::USIZE;
 
     /// The mask clears the bits of the first byte drawn that are above the
     /// group order's highest.
@@ -44,8 +46,9 @@ where
         }
     }
 
-    /// A point that is not on the curve is rejected. The curve has prime
-    /// order, so there are no points of small order to rule out.
+    /// An x-coordinate that no point on the curve has is rejected. The
+    /// curve has prime order, so there are no points of small order to rule
+    /// out.
     pub(super) fn agree(private_key: &[u8], public_key: &[u8]) -> Result<Vec<u8>, Error> {
         let private_key = Self::decode_private_key(private_key)?;
         let public_key = Self::decode_public_key(public_key)?;
@@ -72,7 +75,7 @@ where
     }
 
     fn encode_public_key(public_key: &PublicKey<C>) -> Vec<u8> {
-        public_key.to_sec1_point(false).as_bytes().to_vec()
+        public_key.to_sec1_point(true).as_bytes()[1..].to_vec()
     }
 
     /// Fails unless the scalar is the length of a field element, not zero
@@ -86,16 +89,25 @@ where
             .map_err(|_| Error::InvalidKey("NIST curve private key is out of range"))
     }
 
-    /// Fails unless the bytes are an uncompressed point with both
-    /// coordinates below the field prime, and the point is on the curve.
+    /// Fails unless the bytes are an x-coordinate below the field prime
+    /// that a point on the curve has.
+    ///
+    /// Two points share an x-coordinate, one the negation of the other, and
+    /// both lead to the same shared secret. The one with an even y stands
+    /// for either.
     fn decode_public_key(public_key: &[u8]) -> Result<PublicKey<C>, Error> {
-        if public_key.len() != Self::PUBLIC_KEY_LENGTH || public_key[0] != UNCOMPRESSED {
+        if public_key.len() != Self::PUBLIC_KEY_LENGTH {
             return Err(Error::InvalidKey(
-                "NIST curve public key is not an uncompressed point",
+                "NIST curve public key has the wrong length",
             ));
         }
 
-        PublicKey::from_sec1_bytes(public_key)
-            .map_err(|_| Error::InvalidKey("NIST curve public key is not a point on the curve"))
+        let mut compressed = Vec::with_capacity(1 + public_key.len());
+        compressed.push(EVEN_Y);
+        compressed.extend_from_slice(public_key);
+
+        PublicKey::from_sec1_bytes(&compressed).map_err(|_| {
+            Error::InvalidKey("NIST curve public key is not the x-coordinate of a point")
+        })
     }
 }

@@ -5,8 +5,7 @@ import { RandomSource, systemRandom } from './RandomSource.js';
 /**
  * NIST P-384, as "P384" in a Noise protocol name.
  *
- * Private keys are 48 bytes, public keys are 97 bytes and shared secrets
- * are 48.
+ * Private keys, public keys and shared secrets are 48 bytes each.
  */
 export class P384DiffieHellman extends NistDiffieHellman {
 

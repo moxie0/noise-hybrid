@@ -1,5 +1,9 @@
 //! Project Wycheproof's ECDH vectors, which are built around the edge cases
-//! of curve arithmetic and point decoding.
+//! of curve arithmetic.
+//!
+//! Their public keys are SEC 1 points, and this protocol's are
+//! x-coordinates, so each vector is used for the x-coordinate of its point.
+//! The vectors about malformed encodings have no counterpart here.
 
 use std::path::Path;
 
@@ -9,10 +13,30 @@ use serde_json::Value;
 
 struct Case {
     description: String,
-    public_key: Vec<u8>,
+    point: Vec<u8>,
     private_key: Vec<u8>,
     shared: Vec<u8>,
     valid: bool,
+    cannot_decompress: bool,
+}
+
+impl Case {
+    /// A valid vector with an uncompressed point.
+    fn is_agreement(&self, length: usize) -> bool {
+        self.valid && self.point.len() == 1 + 2 * length && self.point[0] == 0x04
+    }
+
+    /// A compressed point that cannot be decompressed, for want of a point
+    /// on the curve with its x-coordinate.
+    fn is_off_curve(&self, length: usize) -> bool {
+        self.cannot_decompress && self.point.len() == 1 + length
+    }
+
+    /// The x-coordinate follows the first byte of a point, compressed or
+    /// not.
+    fn x(&self, length: usize) -> &[u8] {
+        &self.point[1..1 + length]
+    }
 }
 
 fn read_cases(curve: &str, private_key_length: usize) -> Vec<Case> {
@@ -29,10 +53,15 @@ fn read_cases(curve: &str, private_key_length: usize) -> Vec<Case> {
         .flat_map(|group| group["tests"].as_array().expect("tests").clone())
         .map(|each| Case {
             description: format!("tcId {}: {}", each["tcId"], each["comment"]),
-            public_key: bytes(&each["public"]),
+            point: bytes(&each["public"]),
             private_key: scalar_of(&bytes(&each["private"]), private_key_length),
             shared: bytes(&each["shared"]),
             valid: each["result"] == "valid",
+            cannot_decompress: each["flags"]
+                .as_array()
+                .expect("flags")
+                .iter()
+                .any(|flag| flag == "InvalidCompressedPublic"),
         })
         .collect()
 }
@@ -51,21 +80,20 @@ fn scalar_of(number: &[u8], length: usize) -> Vec<u8> {
     scalar
 }
 
-/// A compressed point is acceptable to Wycheproof but not to this protocol,
-/// so only uncompressed points count as valid.
 fn check(curve: &str, diffie_hellman: &dyn DiffieHellman) {
+    let length = diffie_hellman.public_key_length();
     let cases = read_cases(curve, diffie_hellman.private_key_length());
-    let (agreements, rejections): (Vec<&Case>, Vec<&Case>) = cases.iter().partition(|each| {
-        each.valid && each.public_key.len() == diffie_hellman.public_key_length()
-    });
+    let agreements: Vec<&Case> = cases.iter().filter(|c| c.is_agreement(length)).collect();
+    let rejections: Vec<&Case> = cases.iter().filter(|c| c.is_off_curve(length)).collect();
 
     assert!(agreements.len() > 500);
-    assert!(rejections.len() > 15);
+    assert!(!rejections.is_empty());
     assert!(agreements.iter().filter(|each| each.shared[0] == 0).count() > 20);
+    assert!(agreements.iter().any(|each| each.x(length)[0] == 0));
 
     for each in agreements {
         let secret = diffie_hellman
-            .agree(&each.private_key, &each.public_key)
+            .agree(&each.private_key, each.x(length))
             .unwrap_or_else(|_| panic!("{} was rejected", each.description));
 
         assert_eq!(secret, each.shared, "{}", each.description);
@@ -74,7 +102,7 @@ fn check(curve: &str, diffie_hellman: &dyn DiffieHellman) {
     for each in rejections {
         assert!(
             matches!(
-                diffie_hellman.agree(&each.private_key, &each.public_key),
+                diffie_hellman.agree(&each.private_key, each.x(length)),
                 Err(Error::InvalidKey(_))
             ),
             "{} was accepted",

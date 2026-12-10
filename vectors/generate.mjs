@@ -53,12 +53,17 @@ const X448 = {
 };
 
 // A NIST curve. A private key is a big-endian scalar between 1 and the
-// group order less one. A public key is an uncompressed point, and a
-// shared secret is the x-coordinate of the agreed point.
+// group order less one. A public key is the x-coordinate of a point, in
+// the compact representation of RFC 6090, and a shared secret is the
+// x-coordinate of the agreed point. Either point with a given x-coordinate
+// leads to the same shared secret, so the one with an even y stands for
+// both.
+const EVEN_Y = 0x02;
+
 const nistCurve = (name, curve, scalarLength, topByteMask) => ({
   name,
-  publicLength: 1 + 2 * scalarLength,
-  publicOf:     (privateKey) => curve.getPublicKey(privateKey, false),
+  publicLength: scalarLength,
+  publicOf:     (privateKey) => curve.getPublicKey(privateKey, true).slice(1),
 
   createPrivate(label) {
     const scalar = random(`${name} ${label}`, scalarLength);
@@ -68,8 +73,8 @@ const nistCurve = (name, curve, scalarLength, topByteMask) => ({
   },
 
   agree(privateKey, publicKey) {
-    if (publicKey.length !== this.publicLength || publicKey[0] !== 0x04) throw new Error('not an uncompressed point');
-    return curve.getSharedSecret(privateKey, publicKey, true).slice(1);
+    if (publicKey.length !== this.publicLength) throw new Error('not an x-coordinate');
+    return curve.getSharedSecret(privateKey, concat(Uint8Array.of(EVEN_Y), publicKey), true).slice(1);
   },
 });
 

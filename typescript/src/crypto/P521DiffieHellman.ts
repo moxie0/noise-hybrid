@@ -6,7 +6,7 @@ import { RandomSource, systemRandom } from './RandomSource.js';
  * NIST P-521, as "P521" in a Noise protocol name.
  *
  * Private keys are 66 bytes, of which the group order reaches 521 bits.
- * Public keys are 133 bytes and shared secrets are 66.
+ * Public keys and shared secrets are 66 bytes as well.
  */
 export class P521DiffieHellman extends NistDiffieHellman {
 

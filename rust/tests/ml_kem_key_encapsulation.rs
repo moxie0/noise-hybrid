@@ -36,7 +36,7 @@ const PARAMETER_SETS: [ParameterSet; 2] = [
 ];
 
 /// Each Diffie-Hellman function's name and the length of its public keys.
-const DIFFIE_HELLMANS: [(&str, usize); 3] = [("448", 56), ("P384", 97), ("P521", 133)];
+const DIFFIE_HELLMANS: [(&str, usize); 3] = [("448", 56), ("P384", 48), ("P521", 66)];
 
 fn public_key_of(parameters: &ParameterSet) -> Vec<u8> {
     parameters

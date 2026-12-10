@@ -22,7 +22,7 @@ const PARAMETER_SETS: ParameterSet[] = [
   { name: 'MLKEM1024', publicKeyLength: 1568, privateKeyLength: 3168, ciphertextLength: 1568, create: () => new MlKem1024KeyEncapsulation() },
 ];
 
-const CURVES = [['448', 56], ['P384', 97], ['P521', 133]] as const;
+const CURVES = [['448', 56], ['P384', 48], ['P521', 66]] as const;
 const SEED   = 32;
 
 describe.each(PARAMETER_SETS.map(parameters => [parameters.name, parameters] as const))('%s', (_name, parameters) => {

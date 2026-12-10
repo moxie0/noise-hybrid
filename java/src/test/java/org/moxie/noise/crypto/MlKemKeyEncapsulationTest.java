@@ -128,7 +128,7 @@ abstract class MlKemKeyEncapsulationTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"448:56", "P384:97", "P521:133"})
+  @ValueSource(strings = {"448:56", "P384:48", "P521:66"})
   void completesHandshakeWithEveryDiffieHellman(String diffieHellman) throws Exception {
     String         name      = diffieHellman.split(":")[0];
     int            dhLength  = Integer.parseInt(diffieHellman.split(":")[1]);

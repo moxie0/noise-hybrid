@@ -9,13 +9,17 @@ import org.moxie.noise.keys.NoiseKeyPair;
 import org.moxie.noise.pattern.HandshakePattern;
 import org.moxie.noise.pattern.Role;
 
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.PrivateKey;
+import java.security.interfaces.ECPrivateKey;
+import java.security.spec.ECPrivateKeySpec;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.Arrays;
+import java.util.HexFormat;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,12 +37,26 @@ abstract class NistDiffieHellmanTest {
   private final DiffieHellman diffieHellman;
   private final int           coordinateLength;
   private final int           publicKeyLength;
+  private final String        prime;
+  private final String        generator;
+  private final int[]         onCurve;
+  private final int[]         offCurve;
   private final String        suite;
 
-  NistDiffieHellmanTest(DiffieHellman diffieHellman, int coordinateLength) {
+  /**
+   * @param prime the field prime
+   * @param generator the x-coordinate of the generator, which is the public key of the scalar one
+   * @param onCurve small x-coordinates that a point on the curve has
+   * @param offCurve small x-coordinates that no point on the curve has
+   */
+  NistDiffieHellmanTest(DiffieHellman diffieHellman, int coordinateLength, String prime, String generator, int[] onCurve, int[] offCurve) {
     this.diffieHellman    = diffieHellman;
     this.coordinateLength = coordinateLength;
-    this.publicKeyLength  = 1 + 2 * coordinateLength;
+    this.publicKeyLength  = coordinateLength;
+    this.prime            = prime;
+    this.generator        = generator;
+    this.onCurve          = onCurve;
+    this.offCurve         = offCurve;
     this.suite            = "MLKEM1024+" + diffieHellman.getName() + "_AESGCM_SHA512";
   }
 
@@ -54,39 +72,62 @@ abstract class NistDiffieHellmanTest {
   }
 
   @Test
-  void encodesPublicKeyAsUncompressedPoint() {
+  void encodesPublicKeyAsCoordinate() {
     byte[] publicKey = createPublicKey();
 
     assertEquals(publicKeyLength, publicKey.length);
     assertEquals(publicKeyLength, diffieHellman.getPublicKeyLength());
-    assertEquals(0x04, publicKey[0]);
   }
 
   @Test
-  void rejectsPointNotOnCurve() {
-    byte[] publicKey = createPublicKey();
-    publicKey[publicKeyLength - 1] ^= 0x01;
+  void encodesGeneratorAsItsCoordinate() throws Exception {
+    PrivateKey one    = createPrivateKey(BigInteger.ONE);
+    PrivateKey two    = createPrivateKey(BigInteger.TWO);
+    byte[]     point  = HexFormat.of().parseHex(generator);
+    byte[]     doubled = diffieHellman.agree(two, point);
 
-    assertRejected(publicKey);
+    assertArrayEquals(point, diffieHellman.agree(one, point));
+    assertArrayEquals(doubled, diffieHellman.agree(one, doubled));
+  }
+
+  @Test
+  void acceptsCoordinateOfPointOnCurve() throws Exception {
+    PrivateKey privateKey = diffieHellman.generateKeyPair().getPrivate();
+
+    for (int x : onCurve) {
+      assertEquals(coordinateLength, diffieHellman.agree(privateKey, coordinate(x)).length, "x = " + x);
+    }
+  }
+
+  @Test
+  void rejectsCoordinateOfNoPointOnCurve() {
+    for (int x : offCurve) {
+      assertRejected(coordinate(x));
+    }
   }
 
   @Test
   void rejectsCoordinateNotBelowFieldPrime() {
     byte[] publicKey = new byte[publicKeyLength];
     Arrays.fill(publicKey, (byte) 0xff);
-    publicKey[0] = 0x04;
 
+    assertRejected(HexFormat.of().parseHex(prime));
     assertRejected(publicKey);
   }
 
   @Test
-  void rejectsCompressedPoint() {
-    byte[] publicKey  = createPublicKey();
-    byte[] compressed = Arrays.copyOf(publicKey, 1 + coordinateLength);
-    compressed[0] = (byte) (0x02 + (publicKey[publicKeyLength - 1] & 0x01));
+  void rejectsPointInAnotherEncoding() {
+    byte[] x            = createPublicKey();
+    byte[] compressed   = new byte[1 + coordinateLength];
+    byte[] uncompressed = new byte[1 + 2 * coordinateLength];
+
+    compressed[0]   = 0x02;
+    uncompressed[0] = 0x04;
+    System.arraycopy(x, 0, compressed, 1, coordinateLength);
+    System.arraycopy(x, 0, uncompressed, 1, coordinateLength);
 
     assertRejected(compressed);
-    assertRejected(Arrays.copyOf(compressed, publicKeyLength));
+    assertRejected(uncompressed);
   }
 
   @Test
@@ -106,7 +147,7 @@ abstract class NistDiffieHellmanTest {
     HandshakeState responder = HandshakeState.newBuilder(protocol, Role.RESPONDER).build();
     byte[]         message   = initiator.writeMessage(PAYLOAD);
 
-    message[KEM_LENGTH + publicKeyLength - 1] ^= 0x01;
+    System.arraycopy(coordinate(offCurve[0]), 0, message, KEM_LENGTH, publicKeyLength);
     responder.readMessage(message);
 
     assertThrows(InvalidKeyException.class, () -> responder.writeMessage(PAYLOAD));
@@ -145,6 +186,22 @@ abstract class NistDiffieHellmanTest {
 
   private byte[] createPublicKey() {
     return diffieHellman.encodePublicKey(diffieHellman.generateKeyPair().getPublic());
+  }
+
+  /**
+   * A small number as an x-coordinate.
+   */
+  private byte[] coordinate(int x) {
+    byte[] coordinate = new byte[coordinateLength];
+    coordinate[coordinateLength - 1] = (byte) x;
+
+    return coordinate;
+  }
+
+  private PrivateKey createPrivateKey(BigInteger scalar) throws Exception {
+    ECPrivateKey generated = (ECPrivateKey) diffieHellman.generateKeyPair().getPrivate();
+
+    return KeyFactory.getInstance("EC").generatePrivate(new ECPrivateKeySpec(scalar, generated.getParams()));
   }
 
   private void assertRejected(byte[] publicKey) {

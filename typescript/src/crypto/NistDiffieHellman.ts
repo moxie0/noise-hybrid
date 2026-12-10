@@ -3,7 +3,7 @@ import { DiffieHellman } from './DiffieHellman.js';
 import { RandomSource } from './RandomSource.js';
 import { RawKeyPair } from './RawKeyPair.js';
 
-const UNCOMPRESSED = 0x04;
+const EVEN_Y = 0x02;
 
 /**
  * The parts of a NIST curve implementation that Diffie-Hellman needs.
@@ -17,9 +17,10 @@ export interface NistCurve {
 /**
  * Diffie-Hellman on a NIST curve.
  *
- * A private key is a big-endian scalar. A public key is an uncompressed
- * point: the byte 0x04, then the x and y coordinates, each the length of a
- * scalar. A shared secret is the x-coordinate of the agreed point.
+ * A private key is a big-endian scalar. A public key is the x-coordinate
+ * of a point, big-endian and the length of a scalar: the compact
+ * representation of RFC 6090. A shared secret is the x-coordinate of the
+ * agreed point.
  */
 export abstract class NistDiffieHellman implements DiffieHellman {
 
@@ -46,7 +47,7 @@ export abstract class NistDiffieHellman implements DiffieHellman {
   }
 
   getPublicKeyLength(): number {
-    return 1 + 2 * this.scalarLength;
+    return this.scalarLength;
   }
 
   getPrivateKeyLength(): number {
@@ -56,23 +57,36 @@ export abstract class NistDiffieHellman implements DiffieHellman {
   generateKeyPair(): RawKeyPair {
     const privateKey = this.generatePrivateKey();
 
-    return { privateKey, publicKey: this.curve.getPublicKey(privateKey, false) };
+    return { privateKey, publicKey: this.curve.getPublicKey(privateKey, true).slice(1) };
   }
 
   /**
-   * A point that is not on the curve is rejected. The curve has prime
-   * order, so there are no points of small order to rule out.
+   * Two points share an x-coordinate, one the negation of the other, and
+   * both lead to the same shared secret. The one with an even y stands
+   * for either.
+   *
+   * An x-coordinate that no point on the curve has is rejected, as is one
+   * not below the field prime. The curve has prime order, so there are no
+   * points of small order to rule out.
    */
   agree(privateKey: Uint8Array, publicKey: Uint8Array): Uint8Array {
-    if (publicKey.length !== this.getPublicKeyLength() || publicKey[0] !== UNCOMPRESSED) {
-      throw new InvalidKeyError(`Expected a ${this.getPublicKeyLength()} byte uncompressed point for ${this.name} public key`);
+    if (publicKey.length !== this.getPublicKeyLength()) {
+      throw new InvalidKeyError(`Expected a ${this.getPublicKeyLength()} byte x-coordinate for ${this.name} public key, got ${publicKey.length}`);
     }
 
     try {
-      return this.curve.getSharedSecret(privateKey, publicKey, true).slice(1);
+      return this.curve.getSharedSecret(privateKey, this.withEvenY(publicKey), true).slice(1);
     } catch (error) {
       throw new InvalidKeyError(`Invalid ${this.name} public key`, { cause: error });
     }
+  }
+
+  private withEvenY(x: Uint8Array): Uint8Array {
+    const point = new Uint8Array(1 + x.length);
+    point[0] = EVEN_Y;
+    point.set(x, 1);
+
+    return point;
   }
 
   /**

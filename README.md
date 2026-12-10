@@ -108,11 +108,11 @@ function:
 | KEM name         | Public key | Ciphertext | Shared secret |
 | ---------------- | ---------- | ---------- | ------------- |
 | `MLKEM768+448`   | 1240       | 1144       | 88            |
-| `MLKEM768+P384`  | 1281       | 1185       | 80            |
-| `MLKEM768+P521`  | 1317       | 1221       | 98            |
+| `MLKEM768+P384`  | 1232       | 1136       | 80            |
+| `MLKEM768+P521`  | 1250       | 1154       | 98            |
 | `MLKEM1024+448`  | 1624       | 1624       | 88            |
-| `MLKEM1024+P384` | 1665       | 1665       | 80            |
-| `MLKEM1024+P521` | 1701       | 1701       | 98            |
+| `MLKEM1024+P384` | 1616       | 1616       | 80            |
+| `MLKEM1024+P521` | 1634       | 1634       | 98            |
 
 Sizes are in bytes. The other algorithms are the same in every suite:
 
@@ -166,8 +166,8 @@ Each value is the ML-KEM value followed by the Diffie-Hellman value:
 
 | Value         | X448            | P-384            | P-521            |
 | ------------- | --------------- | ---------------- | ---------------- |
-| Public key    | public key, 56  | public key, 97   | public key, 133  |
-| Ciphertext    | public key, 56  | public key, 97   | public key, 133  |
+| Public key    | public key, 56  | public key, 48   | public key, 66   |
+| Ciphertext    | public key, 56  | public key, 48   | public key, 66   |
 | Shared secret | X448 output, 56 | x-coordinate, 48 | x-coordinate, 66 |
 
 With `PKLEN` and `CTLEN` as the lengths of the ML-KEM encapsulation key
@@ -188,13 +188,18 @@ An ML-KEM-768 ciphertext is shorter than its encapsulation key, so with
 `MLKEM768` a hybrid ciphertext is 96 bytes shorter than a hybrid public
 key. With `MLKEM1024` the two are the same length.
 
-A P-384 or P-521 public key is an uncompressed point: the byte `0x04`,
-then the x and y coordinates, big-endian, as 48 bytes each for P-384 and
-66 bytes each for P-521. Compressed points are not accepted. The shared
-secret is the x-coordinate of the agreed point, at the same length.
+A P-384 or P-521 public key is the x-coordinate of its point and nothing
+else: the compact representation of RFC 6090. It is big-endian and always
+48 bytes for P-384 or 66 bytes for P-521, leading zeros included. There is
+no byte in front of it and no y-coordinate. The shared secret is the
+x-coordinate of the agreed point, in the same form.
 
-An encapsulation fails if the X448 output is all zeros, or if the P-384
-or P-521 point is not on the curve.
+Two points have any given x-coordinate, one the negation of the other, and
+both give the same shared secret. A receiver uses either.
+
+An encapsulation fails if the X448 output is all zeros. With P-384 or
+P-521 it fails if the public key is not below the field prime, or if no
+point on the curve has it as an x-coordinate.
 
 Static keys and the initiator's ephemeral key are both key pairs of this
 KEM.
@@ -238,11 +243,11 @@ For each suite, in bytes before the payloads:
 | KEM name         | Message 1 | Message 2 | Message 3 |
 | ---------------- | --------- | --------- | --------- |
 | `MLKEM768+448`   | 1240      | 2416      | 1176      |
-| `MLKEM768+P384`  | 1281      | 2498      | 1217      |
-| `MLKEM768+P521`  | 1317      | 2570      | 1253      |
+| `MLKEM768+P384`  | 1232      | 2400      | 1168      |
+| `MLKEM768+P521`  | 1250      | 2436      | 1186      |
 | `MLKEM1024+448`  | 1624      | 3280      | 1656      |
-| `MLKEM1024+P384` | 1665      | 3362      | 1697      |
-| `MLKEM1024+P521` | 1701      | 3434      | 1733      |
+| `MLKEM1024+P384` | 1616      | 3264      | 1648      |
+| `MLKEM1024+P521` | 1634      | 3300      | 1666      |
 
 ## 7. Test vectors
 
@@ -261,3 +266,8 @@ one.
 
 Each party draws in the order it uses things: its ephemeral key pair if
 it has one, then each encapsulation as it comes up.
+
+`vectors/rfc5903.json` has the P-384 and P-521 test vectors of RFC 5903,
+which RFC 6090 names as the known answer tests for ECDH, with each public
+key as its x-coordinate. `vectors/wycheproof` has Project Wycheproof's
+ECDH vectors for the same two curves.

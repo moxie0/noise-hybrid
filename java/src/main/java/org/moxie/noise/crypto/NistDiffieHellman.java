@@ -14,31 +14,30 @@ import java.security.spec.ECGenParameterSpec;
 /**
  * Diffie-Hellman on a NIST curve.
  *
- * A public key is an uncompressed point: the byte 0x04, then the x and y
- * coordinates at the same length each. A shared secret is the x-coordinate
- * of the agreed point.
+ * A public key is the x-coordinate of a point, big-endian at the length of
+ * a field element. A shared secret is the x-coordinate of the agreed point,
+ * in the same form.
  */
 abstract class NistDiffieHellman implements DiffieHellman {
 
-  private static final String ALGORITHM    = "EC";
-  private static final byte   UNCOMPRESSED = 0x04;
+  private static final String ALGORITHM = "EC";
 
-  private final String         name;
-  private final String         curve;
-  private final RawKeyEncoding encoding;
-  private final int            publicKeyLength;
-  private final SecureRandom   random;
+  private final String               name;
+  private final String               curve;
+  private final CompactPointEncoding encoding;
+  private final int                  publicKeyLength;
+  private final SecureRandom         random;
 
   /**
    * @param name the function's name in a Noise protocol name
    * @param curve the JDK's name for the curve
-   * @param x509Prefix what comes before the point in the X.509 encoding of a public key
+   * @param coordinateLength the length in bytes of a field element
    */
-  NistDiffieHellman(String name, String curve, String x509Prefix, int publicKeyLength, SecureRandom random) {
+  NistDiffieHellman(String name, String curve, int coordinateLength, SecureRandom random) {
     this.name            = name;
     this.curve           = curve;
-    this.encoding        = new RawKeyEncoding(ALGORITHM, x509Prefix, publicKeyLength);
-    this.publicKeyLength = publicKeyLength;
+    this.encoding        = new CompactPointEncoding(curve, coordinateLength);
+    this.publicKeyLength = coordinateLength;
     this.random          = random;
   }
 
@@ -70,27 +69,19 @@ abstract class NistDiffieHellman implements DiffieHellman {
   }
 
   /**
-   * The JDK rejects a point that is not on the curve. The curve has prime
-   * order, so there are no points of small order to rule out.
+   * An x-coordinate that no point on the curve has is rejected. The curve
+   * has prime order, so there are no points of small order to rule out.
    */
   @Override
   public byte[] agree(PrivateKey privateKey, byte[] publicKey) throws InvalidKeyException {
     try {
       KeyAgreement agreement = KeyAgreement.getInstance("ECDH");
       agreement.init(privateKey);
-      agreement.doPhase(decodePublicKey(publicKey), true);
+      agreement.doPhase(encoding.decode(publicKey), true);
 
       return agreement.generateSecret();
     } catch (NoSuchAlgorithmException e) {
       throw new AssertionError(e);
     }
-  }
-
-  private PublicKey decodePublicKey(byte[] publicKey) throws InvalidKeyException {
-    if (publicKey.length > 0 && publicKey[0] != UNCOMPRESSED) {
-      throw new InvalidKeyException("Expected an uncompressed point for " + name + " public key");
-    }
-
-    return encoding.decode(publicKey);
   }
 }

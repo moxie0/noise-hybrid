@@ -27,7 +27,7 @@ describe('NoiseProtocol', () => {
     expect(NoiseProtocol.forName(name).getPattern()).toBe(pattern);
   });
 
-  describe.each([['P384', 97], ['P521', 133]] as const)('with %s', (curve, publicKeyLength) => {
+  describe.each([['P384', 48], ['P521', 66]] as const)('with %s', (curve, publicKeyLength) => {
 
     test.each(HandshakePattern.values().map(pattern => [pattern.getName(), pattern] as const))('%s has a name that parses back to it', (_name, pattern) => {
       const name = `Noise_${pattern.getNameWith('mlkem')}_MLKEM1024+${curve}_AESGCM_SHA512`;
