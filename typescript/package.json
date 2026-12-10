@@ -1,6 +1,6 @@
 {
   "name": "noise-hybrid",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Hybrid post-quantum Noise handshakes",
   "license": "Apache-2.0",
   "repository": {

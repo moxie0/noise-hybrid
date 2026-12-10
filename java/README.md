@@ -19,7 +19,7 @@ of it yet, and this code has not been audited.
 <dependency>
     <groupId>org.moxie</groupId>
     <artifactId>noise-hybrid</artifactId>
-    <version>0.2.0</version>
+    <version>0.3.0</version>
 </dependency>
 ```
 
